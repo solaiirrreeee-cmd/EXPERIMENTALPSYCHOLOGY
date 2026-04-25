@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Video Feed</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; overflow: hidden; font-family: 'Outfit', sans-serif; }
+
+    .feed-container {
+      height: 100%;
+      overflow-y: scroll;
+      scroll-snap-type: y mandatory;
+      -webkit-overflow-scrolling: touch;
+      background: #000;
+      scrollbar-width: none;
+    }
+    .feed-container::-webkit-scrollbar { display: none; }
+
+    .video-slide {
+      scroll-snap-align: start;
+      height: 100%;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      background: #000;
+    }
+
+    .video-wrapper {
+      position: relative;
+      height: 100%;
+      aspect-ratio: 9 / 18;
+      max-width: 100%;
+      background: #111;
+      overflow: hidden;
+    }
+
+    @media (max-aspect-ratio: 9/18) {
+      .video-wrapper {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 9 / 18;
+      }
+    }
+
+    .video-wrapper video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .side-controls {
+      position: absolute;
+      right: 10px;
+      bottom: 100px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      z-index: 20;
+    }
+
+    .control-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      color: #fff;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+      transition: transform 0.15s;
+      background: none;
+      border: none;
+      outline: none;
+    }
+    .control-btn:hover { transform: scale(1.1); }
+    .control-btn:active { transform: scale(0.95); }
+    .control-btn .count { font-size: 12px; font-weight: 600; }
+
+    .like-btn.liked svg { color: #ff2d55; fill: #ff2d55; }
+
+    .speed-menu {
+      position: absolute;
+      right: 50px;
+      bottom: 160px;
+      background: rgba(30,30,30,0.95);
+      border-radius: 12px;
+      padding: 6px;
+      display: none;
+      flex-direction: column;
+      z-index: 30;
+      backdrop-filter: blur(10px);
+    }
+    .speed-menu.show { display: flex; }
+    .speed-option {
+      padding: 8px 16px;
+      color: #aaa;
+      font-size: 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      border: none;
+      background: none;
+      text-align: center;
+      font-family: 'Outfit', sans-serif;
+    }
+    .speed-option:hover { background: rgba(255,255,255,0.1); }
+    .speed-option.active { color: #fff; font-weight: 600; }
+
+    .pause-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 15;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    .pause-overlay.show {
+      opacity: 1;
+    }
+    .pause-overlay .icon-bg {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .channel-bar {
+      position: absolute;
+      bottom: 20px;
+      left: 12px;
+      right: 60px;
+      z-index: 20;
+      color: #fff;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.6));
+    }
+    .channel-bar .name { font-weight: 700; font-size: 15px; }
+    .channel-bar .caption { font-size: 13px; opacity: 0.85; margin-top: 4px; }
+
+    .progress-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: rgba(255,255,255,0.2);
+      z-index: 25;
+    }
+    .progress-fill {
+      height: 100%;
+      background: #fff;
+      width: 0%;
+      transition: width 0.25s linear;
+    }
+
+    .empty-state {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #666;
+      text-align: center;
+      padding: 40px;
+      gap: 16px;
+    }
+    .empty-state h2 { color: #999; font-size: 20px; }
+    .empty-state p { font-size: 14px; line-height: 1.6; }
+  </style>
+  <style>body { box-sizing: border-box; }</style>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+ </head>
+ <body class="h-full bg-black">
+  <div id="feed" class="feed-container"></div>
+  <script>
+    // ============================================================
+    // 🎬 VIDEO LIST — PASTE YOUR VIDEO URLs BELOW
+    // Each entry needs: src (video URL), caption (optional text)
+    // ============================================================
+    const VIDEOS = [
+      // EXAMPLE entries (replace with your own URLs):
+      // { src: "https://drive.google.com/uc?export=download&id=YOUR_FILE_ID", caption: "My first video" },
+      // { src: "https://drive.google.com/uc?export=download&id=ANOTHER_FILE_ID", caption: "Another clip" },
+
+      // Demo videos for preview:
+      { src: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", caption: "Big Buck Bunny 🐰" },
+      { src: "https://test-videos.co.uk/vids/jellyfish/mp4/h264/720/Jellyfish_720_10s_1MB.mp4", caption: "Jellyfish 🪼" },
+      { src: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", caption: "Bunny Part 2 🎬" },
+    ];
+    // ============================================================
+
+    const defaultConfig = {
+      channel_name: "My Channel",
+      background_color: "#000000",
+      surface_color: "#1a1a1a",
+      text_color: "#ffffff",
+      primary_action_color: "#ff2d55",
+      secondary_action_color: "#888888"
+    };
+
+    let config = { ...defaultConfig };
+    const feed = document.getElementById('feed');
+    const likes = {};
+    const speeds = {};
+    let currentSlide = 0;
+
+    function buildFeed() {
+      feed.innerHTML = '';
+
+      if (VIDEOS.length === 0) {
+        feed.innerHTML = `<div class="empty-state">
+          <h2>No Videos Yet</h2>
+          <p>Open the HTML file and add your video URLs to the VIDEOS array at the top of the script.</p>
+        </div>`;
+        return;
+      }
+
+      VIDEOS.forEach((v, i) => {
+        const slide = document.createElement('div');
+        slide.className = 'video-slide';
+        slide.dataset.index = i;
+
+        const liked = likes[i] || false;
+        const speed = speeds[i] || 1;
+
+        slide.innerHTML = `
+          <div class="video-wrapper">
+            <video muted loop playsinline preload="metadata" data-idx="${i}">
+              <source src="${v.src}" type="video/mp4">
+            </video>
+
+            <div class="pause-overlay" id="pause-${i}">
+              <div class="icon-bg">
+                <i data-lucide="play" style="width:32px;height:32px;color:#fff;"></i>
+              </div>
+            </div>
+
+            <div class="channel-bar">
+              <div class="name" id="chname-${i}">${config.channel_name || defaultConfig.channel_name}</div>
+              <div class="caption">${v.caption || ''}</div>
+            </div>
+
+            <div class="side-controls">
+              <button class="control-btn like-btn ${liked ? 'liked' : ''}" id="like-${i}" aria-label="Like">
+                <i data-lucide="heart" style="width:28px;height:28px;"></i>
+                <span class="count">${liked ? 1 : 0}</span>
+              </button>
+              <button class="control-btn" id="speed-toggle-${i}" aria-label="Speed">
+                <i data-lucide="gauge" style="width:26px;height:26px;"></i>
+                <span class="count">${speed}x</span>
+              </button>
+            </div>
+
+            <div class="speed-menu" id="speed-menu-${i}">
+              ${[0.5, 0.75, 1, 1.25, 1.5, 2].map(s =>
+                `<button class="speed-option ${speed === s ? 'active' : ''}" data-speed="${s}" data-vidx="${i}">${s}x</button>`
+              ).join('')}
+            </div>
+
+            <div class="progress-bar"><div class="progress-fill" id="prog-${i}"></div></div>
+          </div>
+        `;
+        feed.appendChild(slide);
+
+        // Tap to pause/play
+        const wrapper = slide.querySelector('.video-wrapper');
+        const video = slide.querySelector('video');
+
+        wrapper.addEventListener('click', (e) => {
+          if (e.target.closest('.control-btn') || e.target.closest('.speed-menu')) return;
+          if (video.paused) {
+            video.play();
+            document.getElementById(`pause-${i}`).classList.remove('show');
+          } else {
+            video.pause();
+            document.getElementById(`pause-${i}`).classList.add('show');
+          }
+        });
+
+        // Like
+        document.getElementById(`like-${i}`).addEventListener('click', (e) => {
+          e.stopPropagation();
+          likes[i] = !likes[i];
+          const btn = document.getElementById(`like-${i}`);
+          btn.classList.toggle('liked', likes[i]);
+          btn.querySelector('.count').textContent = likes[i] ? 1 : 0;
+        });
+
+        // Speed toggle
+        document.getElementById(`speed-toggle-${i}`).addEventListener('click', (e) => {
+          e.stopPropagation();
+          const menu = document.getElementById(`speed-menu-${i}`);
+          menu.classList.toggle('show');
+        });
+
+        // Progress
+        video.addEventListener('timeupdate', () => {
+          if (video.duration) {
+            document.getElementById(`prog-${i}`).style.width = `${(video.currentTime / video.duration) * 100}%`;
+          }
+        });
+      });
+
+      // Speed options
+      document.querySelectorAll('.speed-option').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const s = parseFloat(btn.dataset.speed);
+          const vi = parseInt(btn.dataset.vidx);
+          speeds[vi] = s;
+          const video = feed.querySelectorAll('video')[vi];
+          if (video) video.playbackRate = s;
+          const menu = document.getElementById(`speed-menu-${vi}`);
+          menu.querySelectorAll('.speed-option').forEach(o => o.classList.toggle('active', parseFloat(o.dataset.speed) === s));
+          menu.classList.remove('show');
+          document.getElementById(`speed-toggle-${vi}`).querySelector('.count').textContent = `${s}x`;
+        });
+      });
+
+      lucide.createIcons();
+    }
+
+    // Intersection Observer for autoplay
+    function setupObserver() {
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          const video = entry.target.querySelector('video');
+          const i = parseInt(entry.target.dataset.index);
+          if (!video) return;
+          if (entry.isIntersecting && entry.intersectionRatio > 0.6) {
+            video.play().catch(() => {});
+            document.getElementById(`pause-${i}`)?.classList.remove('show');
+            currentSlide = i;
+          } else {
+            video.pause();
+          }
+        });
+      }, { root: feed, threshold: 0.6 });
+
+      feed.querySelectorAll('.video-slide').forEach(s => observer.observe(s));
+    }
+
+    // Close speed menus on outside click
+    document.addEventListener('click', () => {
+      document.querySelectorAll('.speed-menu.show').forEach(m => m.classList.remove('show'));
+    });
+
+    function applyConfig() {
+      document.querySelectorAll('[id^="chname-"]').forEach(el => {
+        el.textContent = config.channel_name || defaultConfig.channel_name;
+      });
+    }
+
+    buildFeed();
+    setupObserver();
+
+    // Element SDK
+    window.elementSdk.init({
+      defaultConfig,
+      onConfigChange: async (c) => {
+        config = c;
+        applyConfig();
+      },
+      mapToCapabilities: (c) => ({
+        recolorables: [
+          { get: () => c.background_color || defaultConfig.background_color, set: (v) => { c.background_color = v; window.elementSdk.setConfig({ background_color: v }); } },
+          { get: () => c.surface_color || defaultConfig.surface_color, set: (v) => { c.surface_color = v; window.elementSdk.setConfig({ surface_color: v }); } },
+          { get: () => c.text_color || defaultConfig.text_color, set: (v) => { c.text_color = v; window.elementSdk.setConfig({ text_color: v }); } },
+          { get: () => c.primary_action_color || defaultConfig.primary_action_color, set: (v) => { c.primary_action_color = v; window.elementSdk.setConfig({ primary_action_color: v }); } },
+          { get: () => c.secondary_action_color || defaultConfig.secondary_action_color, set: (v) => { c.secondary_action_color = v; window.elementSdk.setConfig({ secondary_action_color: v }); } },
+        ],
+        borderables: [],
+        fontEditable: { get: () => c.font_family || 'Outfit', set: (v) => { c.font_family = v; window.elementSdk.setConfig({ font_family: v }); } },
+        fontSizeable: undefined
+      }),
+      mapToEditPanelValues: (c) => new Map([
+        ["channel_name", c.channel_name || defaultConfig.channel_name]
+      ])
+    });
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9f1e0c2a4199dd53',t:'MTc3NzEyNzQ0Ni4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
